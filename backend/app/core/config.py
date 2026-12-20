@@ -6,12 +6,13 @@ class Settings(BaseSettings):
     APP_NAME: str = "KantinLive API"
     DEBUG: bool = True
 
-    # Konfigurasi MariaDB / MySQL XAMPP
+    # Konfigurasi MariaDB / MySQL XAMPP & TiDB Cloud
     DB_HOST: str = "127.0.0.1"
     DB_PORT: int = 3306
     DB_USER: str = "root"
     DB_PASSWORD: str = ""
     DB_NAME: str = "kantinlive_db"
+    DB_SSL: bool = False
 
     # Konfigurasi Keamanan JWT (masa berlaku 12 jam sesuai PRD)
     JWT_SECRET_KEY: str = "ganti-kunci-rahasia-ini"
