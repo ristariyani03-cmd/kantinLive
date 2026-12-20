@@ -327,6 +327,14 @@ export const api = {
       `/api/orders/track/${encodeURIComponent(orderUuid)}/cancel`,
       { method: "POST" }
     ),
+  confirmQrisPayment: (orderUuid: string, referenceId?: string) =>
+    apiRequest<Order>(
+      `/api/orders/track/${encodeURIComponent(orderUuid)}/pay-qris`,
+      {
+        method: "POST",
+        body: JSON.stringify(referenceId ? { reference_id: referenceId } : {}),
+      }
+    ),
   listOrders: (filters?: {
     status?: OrderStatus;
     payment_status?: PaymentStatus;

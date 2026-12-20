@@ -30,17 +30,22 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
   const [order, setOrder] = useState(result.order);
   const [copied, setCopied] = useState(false);
 
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const isCancelled = order.status === "DIBATALKAN";
+  const isPaid = !isCancelled && order.payment_status === "LUNAS";
   const canCancel =
     order.status === "MENUNGGU" && order.payment_status === "BELUM_LUNAS";
   const isQrisSuccess =
     !isCancelled && Boolean(paymentInfo?.success && paymentInfo.qr_string);
   const isFallback =
     !isCancelled && Boolean(paymentInfo?.fallback_triggered || order.is_fallback);
+  const activeError = payError || cancelError;
 
   const handleCopyUuid = async () => {
     try {
@@ -52,9 +57,32 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
     }
   };
 
+  const handleConfirmQris = async () => {
+    setPaying(true);
+    setPayError(null);
+    setCancelError(null);
+    setConfirmCancel(false);
+    try {
+      const updated = await api.confirmQrisPayment(
+        order.order_uuid,
+        paymentInfo?.reference_id ?? undefined
+      );
+      setOrder(updated);
+    } catch (err) {
+      setPayError(
+        err instanceof ApiError
+          ? err.message
+          : "Gagal mengonfirmasi pembayaran QRIS. Silakan coba lagi."
+      );
+    } finally {
+      setPaying(false);
+    }
+  };
+
   const handleCancelOrder = async () => {
     setCancelling(true);
     setCancelError(null);
+    setPayError(null);
     try {
       const updated = await api.cancelOrderByUuid(order.order_uuid);
       setOrder(updated);
@@ -76,7 +104,7 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
       role="dialog"
       aria-modal="true"
     >
-      <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <button
           onClick={onClose}
           aria-label="Tutup modal"
@@ -90,7 +118,7 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
           className={`px-6 pb-5 pt-6 ${
             isCancelled
               ? "border-b border-rose-200 bg-rose-50"
-              : isFallback
+              : isFallback && !isPaid
               ? "border-b border-amber-200 bg-amber-50"
               : "border-b border-emerald-200 bg-emerald-50"
           }`}
@@ -98,7 +126,7 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
           <div className="flex items-start gap-3 pr-6">
             {isCancelled ? (
               <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-rose-600" />
-            ) : isFallback ? (
+            ) : isFallback && !isPaid ? (
               <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-amber-600" />
             ) : (
               <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600" />
@@ -107,6 +135,8 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
               <h2 className="text-lg font-bold text-slate-900">
                 {isCancelled
                   ? "Pesanan Dibatalkan"
+                  : isPaid
+                  ? "Pembayaran QRIS Berhasil!"
                   : isFallback
                   ? "Pesanan Diamankan (Fallback Kasir)"
                   : "Pesanan Berhasil Dibuat!"}
@@ -114,6 +144,8 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
               <p className="mt-1 text-sm text-slate-600">
                 {isCancelled
                   ? "Pesanan Anda telah dibatalkan dan stok menu dikembalikan otomatis ke katalog."
+                  : isPaid
+                  ? "Status pembayaran sudah LUNAS dan langsung diteruskan ke antrean kasir/dapur."
                   : isQrisSuccess
                   ? paymentInfo?.message
                   : isFallback
@@ -126,8 +158,29 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
 
         {/* Body */}
         <div className="space-y-4 p-6">
-          {/* QRIS Section */}
-          {isQrisSuccess && paymentInfo?.qr_string && (
+          {/* Status QRIS Lunas */}
+          {isPaid && (
+            <div className="flex flex-col items-center rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
+              <CheckCircle2 className="h-10 w-10 text-emerald-600" />
+              <p className="mt-2 text-sm font-bold text-emerald-900">
+                Pembayaran Terverifikasi (LUNAS)
+              </p>
+              {paymentInfo?.reference_id && (
+                <p className="mt-1 text-xs text-emerald-800">
+                  Ref:{" "}
+                  <span className="font-mono font-medium">
+                    {paymentInfo.reference_id}
+                  </span>
+                </p>
+              )}
+              <p className="mt-1 text-xs text-emerald-700">
+                Pesanan langsung masuk ke layar pengelola secara real-time.
+              </p>
+            </div>
+          )}
+
+          {/* QRIS Section (saat belum dibayar) */}
+          {isQrisSuccess && !isPaid && paymentInfo?.qr_string && (
             <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
                 <QRCodeSVG
@@ -155,11 +208,30 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
                   <p>Berlaku hingga {formatDateTime(paymentInfo.expires_at)}</p>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={handleConfirmQris}
+                disabled={paying || cancelling}
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {paying ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+                {paying
+                  ? "Memverifikasi Pembayaran..."
+                  : "Simulasi Bayar Berhasil (Demo)"}
+              </button>
+              <p className="mt-1.5 text-center text-[11px] text-slate-500">
+                Tombol demo pengganti webhook otomatis payment gateway.
+              </p>
             </div>
           )}
 
           {/* Fallback / Kasir Card */}
-          {!isCancelled && !isQrisSuccess && (
+          {!isCancelled && !isQrisSuccess && !isPaid && (
             <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-orange-600 shadow-sm">
                 <Store className="h-5 w-5" />
@@ -224,10 +296,10 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
             </div>
           </div>
 
-          {cancelError && (
+          {activeError && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{cancelError}</span>
+              <span>{activeError}</span>
             </div>
           )}
 
@@ -283,9 +355,11 @@ export default function QrisModal({ result, onClose }: QrisModalProps) {
               type="button"
               onClick={() => {
                 setCancelError(null);
+                setPayError(null);
                 setConfirmCancel(true);
               }}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+              disabled={paying}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-60"
             >
               <XCircle className="h-4 w-4" />
               Batalkan Pesanan

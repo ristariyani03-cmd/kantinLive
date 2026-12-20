@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,6 +16,10 @@ from app.schemas.order import (
 from app.services.order_service import OrderService
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
+
+
+class OrderQrisConfirmRequest(BaseModel):
+    reference_id: str | None = Field(default=None, max_length=64)
 
 
 @router.post("", response_model=OrderCreateResponse, status_code=status.HTTP_201_CREATED)
@@ -42,6 +47,17 @@ def cancel_order_by_customer(
 ):
     """Membatalkan pesanan sendiri (khusus status MENUNGGU & BELUM_LUNAS)."""
     return OrderService(db).cancel_order_by_customer(order_uuid)
+
+
+@router.post("/track/{order_uuid}/pay-qris", response_model=OrderResponse)
+def pay_qris_by_customer(
+    order_uuid: str,
+    payload: OrderQrisConfirmRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+):
+    """Simulasi konfirmasi pembayaran QRIS (demo pengganti webhook gateway)."""
+    ref_id = payload.reference_id if payload else None
+    return OrderService(db).confirm_qris_payment_by_customer(order_uuid, ref_id)
 
 
 @router.get("", response_model=list[OrderResponse])

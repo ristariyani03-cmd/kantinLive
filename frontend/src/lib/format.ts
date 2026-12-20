@@ -15,15 +15,35 @@ export function formatRupiah(value: string | number | null | undefined): string 
   }).format(num);
 }
 
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
+export function formatDateTime(
+  iso: string | Date | null | undefined
+): string {
+  if (!iso) return "-";
+
+  let date: Date;
+  if (iso instanceof Date) {
+    date = iso;
+  } else {
+    const normalized = iso.trim().replace(" ", "T");
+    if (!normalized) return "-";
+    const hasTime = normalized.includes("T");
+    const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+    date = new Date(
+      hasTime && !hasTimezone ? `${normalized}Z` : normalized
+    );
+  }
+
+  if (Number.isNaN(date.getTime())) return String(iso);
+
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
+    // Hapus tanda // di bawah jika ingin selalu dikunci ke jam WITA (UTC+8):
+    // timeZone: "Asia/Makassar",
   }).format(date);
 }
 

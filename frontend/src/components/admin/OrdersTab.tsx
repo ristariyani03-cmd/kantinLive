@@ -434,6 +434,20 @@ export default function OrdersTab({
                   </ul>
                 </div>
 
+                {order.status === "MENUNGGU" && order.payment_method === "QRIS" && (
+                  <div
+                    className={`mt-3 rounded-xl border px-3 py-2 text-xs font-medium ${
+                      order.payment_status === "LUNAS"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-amber-200 bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    {order.payment_status === "LUNAS"
+                      ? "Pembayaran QRIS terverifikasi (LUNAS) — siap diproses."
+                      : "Menunggu pembeli menyelesaikan pembayaran QRIS."}
+                  </div>
+                )}
+
                 {/* Konfirmasi Pembatalan */}
                 {showConfirmCancel && (
                   <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3">

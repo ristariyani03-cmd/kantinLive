@@ -410,6 +410,99 @@ class OrderService:
         notify_order_updated(order_resp.order_uuid, order_resp.model_dump(mode="json"))
         return order_resp
 
+    def confirm_qris_payment_by_customer(
+        self, order_uuid: str, reference_id: str | None = None
+    ) -> OrderResponse:
+        """Simulasi konfirmasi bayar QRIS (demo pengganti webhook payment gateway)."""
+        clean_uuid = order_uuid.strip()
+        if not clean_uuid:
+            raise AppException(
+                message="Kode UUID pesanan tidak boleh kosong.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                error_type=ErrorType.VALIDATION_ERROR,
+            )
+
+        order_id: int
+        try:
+            order = self.order_repo.get_by_uuid_for_update(clean_uuid)
+            if order is None:
+                raise AppException(
+                    message="Pesanan dengan kode UUID tersebut tidak ditemukan.",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    error_type=ErrorType.BUSINESS_ERROR,
+                )
+
+            if order.status == OrderStatus.DIBATALKAN:
+                raise AppException(
+                    message="Pesanan sudah dibatalkan dan tidak dapat dibayar.",
+                    status_code=status.HTTP_409_CONFLICT,
+                    error_type=ErrorType.BUSINESS_ERROR,
+                )
+
+            if order.payment_method != PaymentMethod.QRIS:
+                raise AppException(
+                    message=(
+                        "Pesanan ini tidak menggunakan metode QRIS. "
+                        "Silakan selesaikan pembayaran di kasir."
+                    ),
+                    status_code=status.HTTP_409_CONFLICT,
+                    error_type=ErrorType.BUSINESS_ERROR,
+                )
+
+            if order.payment_status == PaymentStatus.LUNAS:
+                raise AppException(
+                    message="Pesanan ini sudah berstatus LUNAS.",
+                    status_code=status.HTTP_409_CONFLICT,
+                    error_type=ErrorType.BUSINESS_ERROR,
+                )
+
+            clean_ref = (
+                reference_id.strip()
+                if reference_id and reference_id.strip()
+                else f"SIM-{clean_uuid[:8].upper()}"
+            )
+            verification = qris_gateway.verify_payment(
+                reference_id=clean_ref,
+                mark_as_paid=True,
+            )
+            if not verification.is_paid:
+                raise AppException(
+                    message="Verifikasi pembayaran QRIS belum berhasil.",
+                    status_code=status.HTTP_409_CONFLICT,
+                    error_type=ErrorType.BUSINESS_ERROR,
+                )
+
+            order_id = order.id
+            old_payment_status = order.payment_status
+            order.payment_status = PaymentStatus.LUNAS
+
+            self.audit.record(
+                action="ORDER_QRIS_PAID_SIMULATED",
+                entity_type="order",
+                entity_id=order_id,
+                user_id=None,
+                details={
+                    "order_uuid": clean_uuid,
+                    "reference_id": verification.reference_id,
+                    "provider_status": verification.provider_status,
+                    "old_payment_status": old_payment_status.value,
+                    "new_payment_status": PaymentStatus.LUNAS.value,
+                    "simulated": True,
+                },
+            )
+            self.db.commit()
+        except AppException:
+            self.db.rollback()
+            raise
+        except Exception:
+            self.db.rollback()
+            raise
+
+        fresh_order = self.order_repo.get_by_id(order_id)
+        order_resp = self._to_response(fresh_order)  # type: ignore[arg-type]
+        notify_order_updated(order_resp.order_uuid, order_resp.model_dump(mode="json"))
+        return order_resp
+
     def get_order_by_id(self, order_id: int) -> OrderResponse:
         order = self.order_repo.get_by_id(order_id)
         if order is None:
